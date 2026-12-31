@@ -4,6 +4,7 @@
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>TAITRA 新聞監測分析與原生報導辨識系統</title>
+    <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='14' fill='%232563eb'/%3E%3Crect x='14' y='16' width='36' height='32' rx='4' fill='none' stroke='%23ffffff' stroke-width='4'/%3E%3Cline x1='21' y1='26' x2='43' y2='26' stroke='%23ffffff' stroke-width='4' stroke-linecap='round'/%3E%3Cline x1='21' y1='36' x2='35' y2='36' stroke='%23ffffff' stroke-width='4' stroke-linecap='round'/%3E%3C/svg%3E">
     <script src="https://cdn.tailwindcss.com"></script>
     <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
     <script src="https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js"></script>
@@ -11,6 +12,7 @@
     <style>
         @import url('https://fonts.googleapis.com/css2?family=Noto+Sans+TC:wght@400;500;700&display=swap');
         body { font-family: 'Noto Sans TC', sans-serif; }
+        select.type-select { color-scheme: light; }
         .custom-scrollbar::-webkit-scrollbar { width: 6px; height: 6px; }
         .custom-scrollbar::-webkit-scrollbar-track { background: #f1f5f9; }
         .custom-scrollbar::-webkit-scrollbar-thumb { background: #cbd5e1; border-radius: 4px; }
@@ -22,7 +24,7 @@
 
     <header class="bg-slate-900 text-white shadow sticky top-0 z-40">
         <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 h-16 flex items-center justify-between gap-4">
-            <div class="flex items-center gap-3">
+            <div class="flex items-center gap-3 shrink-0">
                 <div class="bg-blue-600 p-2 rounded-lg">
                     <i data-lucide="newspaper" class="w-5 h-5 text-white"></i>
                 </div>
@@ -32,27 +34,29 @@
                 </div>
             </div>
 
-            <div class="flex items-center gap-2 flex-wrap">
+            <div class="flex items-center gap-1.5 flex-wrap justify-end">
                 <nav class="flex gap-1">
                     <button onclick="switchTab('dashboard')" id="tab-btn-dashboard" class="px-3 py-1.5 rounded-md text-xs font-medium bg-blue-600 text-white">儀表板</button>
-                    <button onclick="switchTab('import')" id="tab-btn-import" class="px-3 py-1.5 rounded-md text-xs font-medium text-slate-300 hover:bg-white/10">匯入資料</button>
+                    <button onclick="triggerImportFile()" class="px-3 py-1.5 rounded-md text-xs font-medium bg-emerald-600 hover:bg-emerald-700 text-white">匯入資料</button>
                     <button onclick="switchTab('press')" id="tab-btn-press" class="px-3 py-1.5 rounded-md text-xs font-medium text-slate-300 hover:bg-white/10">新聞稿庫</button>
                     <button onclick="switchTab('reporters')" id="tab-btn-reporters" class="px-3 py-1.5 rounded-md text-xs font-medium text-slate-300 hover:bg-white/10">記者對照</button>
+                    <button onclick="openHelpModal()" class="px-3 py-1.5 rounded-md text-xs font-medium text-amber-200 hover:bg-white/10 border border-amber-400/30">說明</button>
                 </nav>
                 <div class="flex gap-1 pl-2 border-l border-slate-700">
                     <button onclick="exportConfig()" class="px-2.5 py-1.5 rounded-md text-xs bg-slate-800 hover:bg-slate-700 border border-slate-700">匯出設定</button>
                     <button onclick="document.getElementById('config-file-input').click()" class="px-2.5 py-1.5 rounded-md text-xs bg-slate-800 hover:bg-slate-700 border border-slate-700">匯入設定</button>
                     <input type="file" id="config-file-input" accept=".json" class="hidden" onchange="importConfig(event)">
                 </div>
+                <input type="file" id="file-input" accept=".xlsx,.xls,.csv" class="hidden" onchange="handleFileSelect(event)">
             </div>
         </div>
     </header>
 
-    <main class="flex-1 max-w-7xl w-full mx-auto px-4 sm:px-6 lg:px-8 py-6 space-y-6">
+    <main class="flex-1 max-w-7xl w-full mx-auto px-4 sm:px-6 lg:px-8 py-6 space-y-5">
         <div id="toast" class="hidden fixed bottom-5 right-5 z-50 bg-slate-900 text-white px-4 py-2.5 rounded-lg shadow-lg text-xs border border-slate-700"></div>
 
         <!-- TAB 1: DASHBOARD -->
-        <section id="tab-dashboard" class="space-y-6">
+        <section id="tab-dashboard" class="space-y-5">
             <div class="grid grid-cols-2 lg:grid-cols-4 gap-4">
                 <div class="bg-white rounded-xl p-4 border border-slate-200">
                     <p class="text-xs text-slate-500">累積總筆數</p>
@@ -72,35 +76,29 @@
                 </div>
             </div>
 
-            <!-- Bookmark & Range Stats Panel -->
-            <div class="bg-white rounded-xl p-4 border border-slate-200 space-y-3">
-                <div class="flex flex-wrap items-center justify-between gap-3">
-                    <div class="flex items-center gap-2 text-sm font-bold text-slate-800">
-                        <i data-lucide="bookmark" class="w-4 h-4 text-indigo-600"></i>
-                        <span>書籤與序號區間統計</span>
-                        <span id="bookmark-status-badge" class="text-xs font-medium px-2 py-0.5 rounded bg-indigo-50 text-indigo-700 border border-indigo-200">尚未設定書籤</span>
-                    </div>
-                    <div class="flex items-center gap-2 text-xs">
-                        <button onclick="applyRangeFromBookmark()" class="px-2.5 py-1 rounded bg-indigo-50 hover:bg-indigo-100 text-indigo-700 font-medium">帶入書籤後至今</button>
-                        <button onclick="clearBookmark()" class="px-2.5 py-1 rounded bg-slate-100 hover:bg-slate-200 text-slate-600">清除書籤</button>
-                    </div>
+            <!-- 單列整合：書籤與序號區間統計 -->
+            <div class="bg-white rounded-xl px-4 py-2.5 border border-slate-200 flex items-center justify-between gap-3 overflow-x-auto whitespace-nowrap text-xs">
+                <div class="flex items-center gap-2 shrink-0">
+                    <i data-lucide="bookmark" class="w-4 h-4 text-indigo-600 shrink-0"></i>
+                    <span class="font-bold text-slate-800">書籤區間</span>
+                    <span id="bookmark-status-badge" class="px-2 py-0.5 rounded bg-indigo-50 text-indigo-700 border border-indigo-200 font-medium">未設書籤</span>
                 </div>
 
-                <div class="flex flex-wrap items-end gap-3 text-xs">
-                    <div>
-                        <label class="block text-slate-500 mb-1">起始序號</label>
-                        <input type="number" id="range-start" min="1" value="1" oninput="renderRangeStats()" class="w-24 px-2.5 py-1.5 border border-slate-300 rounded-lg">
-                    </div>
-                    <div>
-                        <label class="block text-slate-500 mb-1">結束序號</label>
-                        <input type="number" id="range-end" min="1" value="100" oninput="renderRangeStats()" class="w-24 px-2.5 py-1.5 border border-slate-300 rounded-lg">
-                    </div>
-                    <div class="flex flex-wrap gap-2 pb-0.5">
-                        <span class="px-3 py-1.5 rounded-lg bg-slate-100 text-slate-700 font-medium">區間筆數：<strong id="range-count">0</strong></span>
-                        <span class="px-3 py-1.5 rounded-lg bg-emerald-50 text-emerald-800 font-medium">原生：<strong id="range-native">0</strong></span>
-                        <span class="px-3 py-1.5 rounded-lg bg-amber-50 text-amber-800 font-medium">轉載：<strong id="range-reprint">0</strong></span>
-                        <span class="px-3 py-1.5 rounded-lg bg-slate-100 text-slate-600 font-medium">非新聞稿促成：<strong id="range-nonpr">0</strong></span>
-                    </div>
+                <div class="flex items-center gap-2 shrink-0">
+                    <span class="text-slate-500">序號</span>
+                    <input type="number" id="range-start" min="1" value="1" oninput="renderRangeStats()" class="w-16 px-2 py-1 border border-slate-300 rounded-md text-center">
+                    <span class="text-slate-400">–</span>
+                    <input type="number" id="range-end" min="1" value="100" oninput="renderRangeStats()" class="w-16 px-2 py-1 border border-slate-300 rounded-md text-center">
+                    <span class="px-2 py-1 rounded bg-slate-100 text-slate-700">共 <strong id="range-count">0</strong></span>
+                    <span class="px-2 py-1 rounded bg-emerald-100 text-emerald-800 font-medium">原生 <strong id="range-native">0</strong></span>
+                    <span class="px-2 py-1 rounded bg-amber-100 text-amber-900 font-medium">轉載 <strong id="range-reprint">0</strong></span>
+                    <span class="px-2 py-1 rounded bg-slate-200 text-slate-700 font-medium">非促成 <strong id="range-nonpr">0</strong></span>
+                </div>
+
+                <div class="flex items-center gap-1.5 shrink-0">
+                    <button onclick="applyRangeFromBookmark()" class="px-2 py-1 rounded bg-indigo-50 hover:bg-indigo-100 text-indigo-700 font-medium">書籤後至今</button>
+                    <button onclick="jumpToBookmarkRow()" class="px-2 py-1 rounded bg-slate-100 hover:bg-slate-200 text-slate-700">定位</button>
+                    <button onclick="clearBookmark()" class="px-2 py-1 rounded bg-slate-100 hover:bg-slate-200 text-slate-500">清除</button>
                 </div>
             </div>
 
@@ -126,7 +124,6 @@
                             <option value="REPRINT">僅看轉載報導</option>
                             <option value="OVERRIDDEN">僅看人工覆核</option>
                         </select>
-                        <button onclick="jumpToBookmarkRow()" class="px-3 py-1.5 text-xs rounded-lg bg-indigo-50 text-indigo-700 hover:bg-indigo-100 font-medium">跳至書籤</button>
                     </div>
                     <div class="flex gap-2">
                         <button onclick="exportToExcel()" class="px-3 py-1.5 text-xs rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white font-medium">匯出 Excel</button>
@@ -144,7 +141,7 @@
                                 <th class="p-2.5 w-32">媒體名稱</th>
                                 <th class="p-2.5">訊息標題</th>
                                 <th class="p-2.5 w-28">記者</th>
-                                <th class="p-2.5 w-28 text-center">是否促成</th>
+                                <th class="p-2.5 w-24 text-center">是否促成</th>
                                 <th class="p-2.5 w-32 text-center">報導性質</th>
                                 <th class="p-2.5 w-48">備註</th>
                             </tr>
@@ -156,23 +153,6 @@
                     <span id="table-count-info">顯示 0 / 0 則</span>
                     <span>依日期由舊到新排序・去重：有連結用「標題+連結」，無連結用「標題+記者」</span>
                 </div>
-            </div>
-        </section>
-
-        <!-- TAB 2: IMPORT -->
-        <section id="tab-import" class="hidden">
-            <div class="bg-white p-6 rounded-xl border border-slate-200 max-w-2xl mx-auto space-y-4">
-                <h2 class="text-lg font-bold text-slate-800">匯入監測檔案（支援 .xls / .xlsx / .csv）</h2>
-                <div onclick="document.getElementById('file-input').click()" class="border-2 border-dashed border-slate-300 hover:border-blue-500 rounded-xl p-8 text-center cursor-pointer bg-slate-50">
-                    <input type="file" id="file-input" accept=".xlsx,.xls,.csv" class="hidden" onchange="handleFileSelect(event)">
-                    <i data-lucide="file-spreadsheet" class="w-10 h-10 text-slate-400 mx-auto mb-2"></i>
-                    <p class="text-sm font-medium text-slate-700">點擊選擇 Excel 97-2003（.xls）、.xlsx 或 .csv</p>
-                </div>
-                <ul class="text-xs text-slate-500 list-disc list-inside space-y-1">
-                    <li>Excel 序列日期（如 46378）與斜線日期會自動正規化為 YYYY-MM-DD，並依日期排序後重編序號。</li>
-                    <li>重複防呆：有「網站連結」時以「標題 + 連結」比對；無連結時以「標題 + 記者」比對。</li>
-                    <li>若檔案含「★ 人工覆核」備註與判定欄位，匯入時會保留人工覆核狀態。</li>
-                </ul>
             </div>
         </section>
 
@@ -194,6 +174,25 @@
             <div id="reporters-list-grid" class="grid grid-cols-2 md:grid-cols-4 gap-3"></div>
         </section>
     </main>
+
+    <!-- 說明彈出視窗 -->
+    <div id="modal-help" class="hidden fixed inset-0 z-50 bg-black/40 flex items-center justify-center p-4">
+        <div class="bg-white rounded-xl p-6 w-full max-w-lg space-y-4 text-xs leading-relaxed">
+            <div class="flex justify-between items-center border-b border-slate-100 pb-3">
+                <h3 class="font-bold text-sm text-slate-800">匯入與辨識規則說明</h3>
+                <button onclick="closeModal('modal-help')" class="text-slate-400 hover:text-slate-700 font-bold">✕</button>
+            </div>
+            <ul class="list-disc list-inside space-y-2 text-slate-600">
+                <li><strong>日期與排序</strong>：Excel 序列日期（如 46378）與斜線日期會自動正規化為 <code class="bg-slate-100 px-1 rounded">YYYY-MM-DD</code>，並依日期由舊到新排序後重編序號。</li>
+                <li><strong>重複防呆</strong>：有「網站連結」時以「標題 + 連結」比對；無連結（如報紙內容）時以「標題 + 記者」比對。</li>
+                <li><strong>人工覆核保留</strong>：若匯入檔含「★ 人工覆核」備註與判定欄位，匯入時會保留人工覆核狀態。</li>
+                <li><strong>顏色辨識</strong>：報導性質下拉選單中，原生報導為綠色、轉載報導為黃色、非新聞稿促成為灰色。</li>
+            </ul>
+            <div class="flex justify-end pt-2">
+                <button onclick="closeModal('modal-help')" class="px-4 py-1.5 bg-blue-600 text-white rounded-lg font-medium">知道了</button>
+            </div>
+        </div>
+    </div>
 
     <!-- Modals -->
     <div id="modal-press" class="hidden fixed inset-0 z-50 bg-black/40 flex items-center justify-center p-4">
@@ -275,6 +274,20 @@
             }
         }
 
+        function triggerImportFile() {
+            document.getElementById('file-input').click();
+        }
+
+        function openHelpModal() {
+            document.getElementById('modal-help').classList.remove('hidden');
+        }
+
+        function getTypeSelectClass(type) {
+            if (type === '原生報導') return 'type-select border rounded px-1.5 py-0.5 font-bold bg-emerald-600 text-white border-emerald-700';
+            if (type === '轉載報導') return 'type-select border rounded px-1.5 py-0.5 font-bold bg-amber-300 text-slate-900 border-amber-400';
+            return 'type-select border rounded px-1.5 py-0.5 font-bold bg-slate-200 text-slate-700 border-slate-300';
+        }
+
         function normalizeText(s) {
             return String(s || '').trim().replace(/\s+/g, ' ').toLowerCase();
         }
@@ -342,7 +355,7 @@
         }
 
         function switchTab(tab) {
-            ['dashboard', 'import', 'press', 'reporters'].forEach(t => {
+            ['dashboard', 'press', 'reporters'].forEach(t => {
                 document.getElementById(`tab-${t}`).classList.toggle('hidden', t !== tab);
                 const btn = document.getElementById(`tab-btn-${t}`);
                 btn.className = t === tab
@@ -428,10 +441,10 @@
             const badge = document.getElementById('bookmark-status-badge');
             const target = getBookmarkItem();
             if (!target) {
-                badge.textContent = '尚未設定書籤';
+                badge.textContent = '未設書籤';
                 return;
             }
-            badge.textContent = `書籤位於 ${target.seq}–${target.seq + 1} 之間（已看至 #${target.seq}・${target.date || '無日期'}）`;
+            badge.textContent = `#${target.seq}（${target.seq}–${target.seq + 1}）`;
         }
 
         function applyRangeFromBookmark() {
@@ -566,13 +579,13 @@
                     <td class="p-2.5">${titleHtml}</td>
                     <td class="p-2.5 whitespace-nowrap">${item.reporter || '-'}</td>
                     <td class="p-2.5 text-center">
-                        <select onchange="handleManualPrChange('${item.id}', this.value)" class="border rounded px-1.5 py-0.5">
+                        <select onchange="handleManualPrChange('${item.id}', this.value)" class="border rounded px-1.5 py-0.5 bg-white">
                             <option value="是" ${item.isPr === '是' ? 'selected' : ''}>是</option>
                             <option value="否" ${item.isPr === '否' ? 'selected' : ''}>否</option>
                         </select>
                     </td>
                     <td class="p-2.5 text-center">
-                        <select onchange="handleManualTypeChange('${item.id}', this.value)" class="border rounded px-1.5 py-0.5">
+                        <select onchange="handleManualTypeChange('${item.id}', this.value)" class="${getTypeSelectClass(item.type)}">
                             <option value="原生報導" ${item.type === '原生報導' ? 'selected' : ''}>原生報導</option>
                             <option value="轉載報導" ${item.type === '轉載報導' ? 'selected' : ''}>轉載報導</option>
                             <option value="非新聞稿促成" ${item.type === '非新聞稿促成' ? 'selected' : ''}>非新聞稿促成</option>
@@ -683,8 +696,8 @@
             }
 
             reanalyzeAllNews();
-            showToast(`匯入 ${added} 則（排除重複 ${dup} 則，保留預先人工覆核 ${manual} 則）`);
             switchTab('dashboard');
+            showToast(`匯入 ${added} 則（排除重複 ${dup} 則，保留預先人工覆核 ${manual} 則）`);
         }
 
         function exportToExcel() {
